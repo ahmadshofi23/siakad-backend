@@ -1,0 +1,148 @@
+package http
+
+import (
+	"github.com/gofiber/fiber/v2"
+	"siakad-backend/internal/domain"
+	"siakad-backend/internal/middleware"
+)
+
+type Handlers struct {
+	UserHandler              *UserHandler
+	StudentHandler           *StudentHandler
+	TeacherHandler           *TeacherHandler
+	ClassHandler             *ClassHandler
+	SubjectHandler           *SubjectHandler
+	// Phase 2 handlers
+	ScheduleHandler          *ScheduleHandler
+	StudentAttendanceHandler *StudentAttendanceHandler
+	TeacherAttendanceHandler *TeacherAttendanceHandler
+	LeaveRequestHandler      *LeaveRequestHandler
+}
+
+func NewHandlers(
+	userUsecase domain.UserUsecase,
+	studentUsecase domain.StudentUsecase,
+	teacherUsecase domain.TeacherUsecase,
+	classUsecase domain.ClassUsecase,
+	subjectUsecase domain.SubjectUsecase,
+	// Phase 2 usecases
+	scheduleUsecase domain.ScheduleUsecase,
+	studentAttendanceUsecase domain.StudentAttendanceUsecase,
+	teacherAttendanceUsecase domain.TeacherAttendanceUsecase,
+	leaveRequestUsecase domain.LeaveRequestUsecase,
+) *Handlers {
+	return &Handlers{
+		UserHandler:              NewUserHandler(userUsecase),
+		StudentHandler:           NewStudentHandler(studentUsecase),
+		TeacherHandler:           NewTeacherHandler(teacherUsecase),
+		ClassHandler:             NewClassHandler(classUsecase),
+		SubjectHandler:           NewSubjectHandler(subjectUsecase),
+		// Phase 2 handlers
+		ScheduleHandler:          NewScheduleHandler(scheduleUsecase),
+		StudentAttendanceHandler: NewStudentAttendanceHandler(studentAttendanceUsecase),
+		TeacherAttendanceHandler: NewTeacherAttendanceHandler(teacherAttendanceUsecase),
+		LeaveRequestHandler:      NewLeaveRequestHandler(leaveRequestUsecase),
+	}
+}
+
+func SetupRoutes(app *fiber.App, handlers *Handlers) {
+	api := app.Group("/api/v1")
+
+	// Public routes
+	auth := api.Group("/auth")
+	auth.Post("/register", handlers.UserHandler.Register)
+	auth.Post("/login", handlers.UserHandler.Login)
+
+	// Protected routes (require authentication)
+	// User routes
+	users := api.Group("/users", middleware.AuthMiddleware())
+	users.Get("/", handlers.UserHandler.GetAll)
+	users.Get("/profile", handlers.UserHandler.GetProfile)
+	users.Put("/profile", handlers.UserHandler.UpdateProfile)
+	users.Put("/change-password", handlers.UserHandler.ChangePassword)
+	users.Get("/:id", handlers.UserHandler.GetProfile)
+	users.Put("/:id", handlers.UserHandler.UpdateProfile)
+	users.Put("/:id/password", handlers.UserHandler.ChangePassword)
+	users.Delete("/:id", middleware.RoleMiddleware("admin"), handlers.UserHandler.Delete)
+
+	// Student routes
+	students := api.Group("/students", middleware.AuthMiddleware())
+	students.Post("/", handlers.StudentHandler.Create)
+	students.Get("/", handlers.StudentHandler.GetAll)
+	students.Get("/:id", handlers.StudentHandler.GetByID)
+	students.Put("/:id", handlers.StudentHandler.Update)
+	students.Delete("/:id", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.StudentHandler.Delete)
+
+	// Teacher routes
+	teachers := api.Group("/teachers", middleware.AuthMiddleware())
+	teachers.Post("/", handlers.TeacherHandler.Create)
+	teachers.Get("/", handlers.TeacherHandler.GetAll)
+	teachers.Get("/:id", handlers.TeacherHandler.GetByID)
+	teachers.Put("/:id", handlers.TeacherHandler.Update)
+	teachers.Delete("/:id", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.TeacherHandler.Delete)
+
+	// Class routes
+	classes := api.Group("/classes", middleware.AuthMiddleware())
+	classes.Post("/", handlers.ClassHandler.Create)
+	classes.Get("/", handlers.ClassHandler.GetAll)
+	classes.Get("/:id", handlers.ClassHandler.GetByID)
+	classes.Put("/:id", handlers.ClassHandler.Update)
+	classes.Delete("/:id", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.ClassHandler.Delete)
+
+	// Subject routes
+	subjects := api.Group("/subjects", middleware.AuthMiddleware())
+	subjects.Post("/", handlers.SubjectHandler.Create)
+	subjects.Get("/", handlers.SubjectHandler.GetAll)
+	subjects.Get("/:id", handlers.SubjectHandler.GetByID)
+	subjects.Put("/:id", handlers.SubjectHandler.Update)
+	subjects.Delete("/:id", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.SubjectHandler.Delete)
+
+	// Schedule routes (Phase 2)
+	schedules := api.Group("/schedules", middleware.AuthMiddleware())
+	schedules.Post("/", handlers.ScheduleHandler.Create)
+	schedules.Get("/", handlers.ScheduleHandler.GetAll)
+	schedules.Get("/class", handlers.ScheduleHandler.GetByClass)
+	schedules.Get("/teacher", handlers.ScheduleHandler.GetByTeacher)
+	schedules.Get("/:id", handlers.ScheduleHandler.GetByID)
+	schedules.Put("/:id", handlers.ScheduleHandler.Update)
+	schedules.Delete("/:id", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.ScheduleHandler.Delete)
+
+	// Student Attendance routes (Phase 2)
+	studentAttendances := api.Group("/student-attendances", middleware.AuthMiddleware())
+	studentAttendances.Post("/", handlers.StudentAttendanceHandler.Create)
+	studentAttendances.Post("/bulk", handlers.StudentAttendanceHandler.BulkCreate)
+	// Student attendance by date is handled via GetByClass with date query param
+	studentAttendances.Get("/student", handlers.StudentAttendanceHandler.GetByStudent)
+	studentAttendances.Get("/class", handlers.StudentAttendanceHandler.GetByClass)
+	// Student recap is handled via GetStudentRecap
+	studentAttendances.Get("/class-recap", handlers.StudentAttendanceHandler.GetClassRecap)
+	studentAttendances.Get("/:id", handlers.StudentAttendanceHandler.GetByID)
+	studentAttendances.Put("/:id", handlers.StudentAttendanceHandler.Update)
+	studentAttendances.Delete("/:id", middleware.RoleMiddleware("admin", "guru"), handlers.StudentAttendanceHandler.Delete)
+
+	// Teacher Attendance routes (Phase 2)
+	teacherAttendances := api.Group("/teacher-attendances", middleware.AuthMiddleware())
+	teacherAttendances.Post("/check-in", handlers.TeacherAttendanceHandler.CheckIn)
+	teacherAttendances.Post("/check-out", handlers.TeacherAttendanceHandler.CheckOut)
+	teacherAttendances.Post("/", handlers.TeacherAttendanceHandler.Create)
+	teacherAttendances.Get("/date", handlers.TeacherAttendanceHandler.GetByDate)
+	teacherAttendances.Get("/teacher", handlers.TeacherAttendanceHandler.GetByTeacher)
+	// Teacher recap is handled via GetTeacherRecap
+	teacherAttendances.Get("/:id", handlers.TeacherAttendanceHandler.GetByID)
+	teacherAttendances.Put("/:id", handlers.TeacherAttendanceHandler.Update)
+	teacherAttendances.Delete("/:id", middleware.RoleMiddleware("admin"), handlers.TeacherAttendanceHandler.Delete)
+
+	// Leave Request routes (Phase 2)
+	leaveRequests := api.Group("/leave-requests", middleware.AuthMiddleware())
+	leaveRequests.Post("/", handlers.LeaveRequestHandler.Create)
+	leaveRequests.Get("/", handlers.LeaveRequestHandler.GetAll)
+	leaveRequests.Get("/pending", handlers.LeaveRequestHandler.GetPending)
+	leaveRequests.Get("/status", handlers.LeaveRequestHandler.GetByStatus)
+	leaveRequests.Get("/teacher", handlers.LeaveRequestHandler.GetByTeacher)
+	leaveRequests.Get("/:id", handlers.LeaveRequestHandler.GetByID)
+	leaveRequests.Post("/:id/approve", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.LeaveRequestHandler.Approve)
+	leaveRequests.Post("/:id/reject", middleware.RoleMiddleware("admin", "kepala_sekolah"), handlers.LeaveRequestHandler.Reject)
+	leaveRequests.Put("/:id", handlers.LeaveRequestHandler.Update)
+	leaveRequests.Delete("/:id", handlers.LeaveRequestHandler.Delete)
+
+}
